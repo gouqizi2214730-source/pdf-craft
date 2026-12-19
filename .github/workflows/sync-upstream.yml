@@ -45,10 +45,18 @@ jobs:
             echo "当前分支已包含上游最新提交，无需合并。"
             exit 0
           fi
-          if git merge --no-edit -m "chore(sync): auto-merge upstream ${PARENT_REPO}@${PARENT_BRANCH}" "upstream/$PARENT_BRANCH"; then
-            git push origin "HEAD:${BRANCH}"
+          BEFORE_SHA=$(git rev-parse HEAD)
+          if git merge --no-edit -m "chore(sync): auto-merge upstream ${PARENT_REPO}@${PARENT_BRANCH}" "upstream/$PARENT_BRANCH" && git push origin "HEAD:${BRANCH}"; then
             echo "Git 自动合并并推送成功。"
-          else
-            git merge --abort || true
-            echo "::warning::与上游 ${PARENT_REPO} 存在合并冲突，已保留本地自定义修改。"
+            exit 0
           fi
+          git reset --hard "$BEFORE_SHA"
+          git merge -X theirs --squash "upstream/$PARENT_BRANCH"
+          git rm -rf --ignore-unmatch .github/workflows >/dev/null 2>&1 || true
+          git checkout "$BEFORE_SHA" -- .github/workflows 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "上游非工作流代码已是最新，无需提交"
+            exit 0
+          fi
+          git commit -m "chore(sync): auto-sync upstream ${PARENT_REPO}@${PARENT_BRANCH} (skip .github/workflows)"
+          git push origin "HEAD:${BRANCH}"
